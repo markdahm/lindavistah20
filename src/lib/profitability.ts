@@ -63,7 +63,13 @@ export function isPeriod(s: string): boolean {
 }
 
 export function isDateString(s: string): boolean {
-  return DATE_RE.test(s);
+  if (!DATE_RE.test(s)) return false;
+  // The shape is not enough: '2026-02-30' matches it and is not a day. Build the date in
+  // UTC so the local zone cannot shift it, then compare the parts back — that is what
+  // catches a day the month does not have, which Date would otherwise roll forward.
+  const [y, m, d] = s.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
 /** Move a 'YYYY-MM' period by delta months (negative goes back). */
