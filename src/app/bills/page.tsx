@@ -12,6 +12,7 @@ import {
   formatCurrency,
   getCurrentBillingPeriod,
 } from '@/lib/billing';
+import { printDocument } from '@/lib/print';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -165,7 +166,7 @@ export default function InvoicesPage() {
     const accountBalance = netUnpaid + currentCharges;
     const hasCredit = accountBalance < 0;
     return `
-      <div style="page-break-after: always; padding: 12px;">
+      <div class="invoice">
         <div style="text-align: center; margin-bottom: 10px;">
           <h1 style="margin: 0; font-size: 18px;">Linda Vista Water</h1>
           <p style="color: #666; margin: 3px 0; font-size: 13px;">Water Service Invoice</p>
@@ -189,7 +190,7 @@ export default function InvoicesPage() {
         <div style="display: flex; gap: 24px; align-items: flex-start; margin: 8px 0;">
 
           <!-- Previous Balance (left) -->
-          <div style="flex: 0 0 30%;">
+          <div style="flex: 0 0 36%;">
             <h3 style="margin: 0 0 5px 0; font-size: 12px;">Previous Balance</h3>
             <table style="width: 100%; border-collapse: collapse; font-size: 11px;">
               <tbody>
@@ -302,23 +303,9 @@ export default function InvoicesPage() {
 
     const invoiceHTML = generateInvoiceHTML(selectedInvoice);
 
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Invoice - ${getPropertyName(selectedInvoice.propertyId)}</title>
-          <style>
-            body { font-family: system-ui, -apple-system, sans-serif; margin: 0; font-size: 11px; }
-            @media print {
-              @page { margin: 0; size: auto; }
-              body { margin: 0; padding: 12px; }
-              div { page-break-inside: avoid; }
-            }
-          </style>
-        </head>
-        <body>${invoiceHTML}</body>
-      </html>
-    `);
+    printWindow.document.write(
+      printDocument(`Invoice - ${getPropertyName(selectedInvoice.propertyId)}`, invoiceHTML)
+    );
     printWindow.document.close();
     printWindow.print();
   };
@@ -331,23 +318,9 @@ export default function InvoicesPage() {
 
     const invoicesHTML = periodInvoices.map(generateInvoiceHTML).join('');
 
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>All Invoices - ${formatBillingPeriod(selectedPeriod)}</title>
-          <style>
-            body { font-family: system-ui, -apple-system, sans-serif; margin: 0; font-size: 11px; }
-            @media print {
-              @page { margin: 0; size: auto; }
-              body { margin: 0; padding: 12px; }
-              div { page-break-inside: avoid; }
-            }
-          </style>
-        </head>
-        <body>${invoicesHTML}</body>
-      </html>
-    `);
+    printWindow.document.write(
+      printDocument(`All Invoices - ${formatBillingPeriod(selectedPeriod)}`, invoicesHTML)
+    );
     printWindow.document.close();
     printWindow.print();
   };
