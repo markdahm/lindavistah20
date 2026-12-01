@@ -21,7 +21,8 @@ export default function QuickEntryPage() {
   const [readingDate, setReadingDate] = useState(getTodayString());
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [savedCount, setSavedCount] = useState<number | null>(null);
+  // What the last save added, kept so the confirmation can name the count and the period.
+  const [saved, setSaved] = useState<{ count: number; period: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -74,7 +75,7 @@ export default function QuickEntryPage() {
 
       await saveData({ ...current, readings: [...current.readings, ...additions] });
 
-      setSavedCount(additions.length);
+      setSaved({ count: additions.length, period: result.billingPeriod });
       setText('');
       setData(await loadData());
     } catch (e) {
@@ -99,10 +100,13 @@ export default function QuickEntryPage() {
         </div>
       )}
 
-      {savedCount !== null && (
-        <div className="mb-4 p-4 rounded-lg bg-green-100 dark:bg-green-950 text-green-800 dark:text-green-200">
+      {saved && (
+        <div
+          role="status"
+          className="mb-4 p-4 rounded-lg bg-green-100 dark:bg-green-950 text-green-800 dark:text-green-200"
+        >
           <p className="font-semibold">
-            Added {savedCount} reading{savedCount === 1 ? '' : 's'}
+            Added {saved.count} reading{saved.count === 1 ? '' : 's'} for {saved.period}
           </p>
         </div>
       )}
@@ -110,12 +114,15 @@ export default function QuickEntryPage() {
       <label htmlFor="quick-entry-text" className="block text-sm font-medium text-[var(--foreground)] mb-2">
         Readings
       </label>
+      {/* aria-label as well as the <label>: some automated browsers name a textarea by its
+          placeholder before its label, and the readings skill finds this box by "Readings". */}
       <textarea
         id="quick-entry-text"
+        aria-label="Readings"
         value={text}
         onChange={(e) => {
           setText(e.target.value);
-          setSavedCount(null);
+          setSaved(null);
           setSaveError(null);
         }}
         placeholder={PLACEHOLDER}
@@ -224,6 +231,7 @@ export default function QuickEntryPage() {
       )}
 
       <button
+        type="button"
         onClick={handleSave}
         disabled={!canSave}
         className="mt-6 w-full md:w-auto px-6 py-3 rounded-lg bg-[var(--primary)] text-white font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
