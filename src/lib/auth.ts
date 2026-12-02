@@ -1,6 +1,6 @@
 // Session token helpers.
 //
-// Runs in both the Edge runtime (middleware) and Node (route handlers), so everything
+// Runs in the proxy (src/proxy.ts) and in the route handlers, so everything
 // here uses Web Crypto rather than node:crypto.
 //
 // A token is `<expiry-ms>.<hmac>` where the hmac covers the expiry, signed with
