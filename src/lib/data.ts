@@ -1,6 +1,6 @@
 // Data loading and saving utilities
 
-import type { AppData, Expense } from './types';
+import type { AppData, Expense, InvoiceNote } from './types';
 
 // For development: load from local JSON file
 // For production: will use GitHub API
@@ -77,6 +77,21 @@ export async function updateExpenses(
 ): Promise<AppData> {
   const current = await loadData();
   const next = { ...current, expenses: change(local ?? current.expenses ?? []) };
+  await saveData(next);
+  return next;
+}
+
+/**
+ * Change the invoice notes and save; returns the document as saved. Same reasoning as
+ * updateExpenses: the notes come from the page, which holds its own latest saves through the
+ * blob's read lag, and everything else comes from a fresh read.
+ */
+export async function updateInvoiceNotes(
+  local: InvoiceNote[] | undefined,
+  change: (current: InvoiceNote[]) => InvoiceNote[]
+): Promise<AppData> {
+  const current = await loadData();
+  const next = { ...current, invoiceNotes: change(local ?? current.invoiceNotes ?? []) };
   await saveData(next);
   return next;
 }

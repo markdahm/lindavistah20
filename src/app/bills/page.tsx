@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { AppData, Invoice, Property } from '@/lib/types';
-import { loadData } from '@/lib/data';
+import { loadData, updateInvoiceNotes } from '@/lib/data';
 import {
   calculateBill,
   getUsageForPeriod,
@@ -13,6 +13,7 @@ import {
   getCurrentBillingPeriod,
 } from '@/lib/billing';
 import { printDocument } from '@/lib/print';
+import { noteFor, setNote, setNoteForAll, notesThatWouldChange, escapeHtml } from '@/lib/invoiceNotes';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -22,6 +23,9 @@ export default function InvoicesPage() {
   const [selectedPeriod, setSelectedPeriod] = useState(getCurrentBillingPeriod());
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const printAllRef = useRef<HTMLDivElement>(null);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [noteStatus, setNoteStatus] = useState('');
+  const [noteSaving, setNoteSaving] = useState(false);
 
   useEffect(() => {
     loadData()
@@ -29,6 +33,15 @@ export default function InvoicesPage() {
       .catch(console.error)
       .finally(() => setLoading(false));
   }, []);
+
+  // Opening an invoice loads its saved note into the editor.
+  useEffect(() => {
+    if (!selectedInvoice) return;
+    setNoteDraft(noteFor(data?.invoiceNotes, selectedInvoice.propertyId, selectedInvoice.billingPeriod));
+    setNoteStatus('');
+    // Only when a different invoice is opened, not on every save.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedInvoice?.id]);
 
   // Get available years from readings
   const availableYears = useMemo(() => {
@@ -159,7 +172,9 @@ export default function InvoicesPage() {
     setSelectedPeriod(`${selectedYear}-${month}`);
   };
 
-  const generateInvoiceHTML = (invoice: Invoice) => {
+  const savedNote = (invoice: Invoice) => noteFor(data?.invoiceNotes, invoice.propertyId, invoice.billingPeriod);
+
+  const generateInvoiceHTML = (invoice: Invoice, note: string = savedNote(invoice)) => {
     const property = getProperty(invoice.propertyId);
     const netUnpaid = Math.round((-invoice.previousBalance - invoice.paymentsOnPreviousBalance) * 100) / 100;
     const currentCharges = Math.round(invoice.totalAmount * 100) / 100;
@@ -292,6 +307,12 @@ export default function InvoicesPage() {
             ${hasCredit ? 'Credit' : 'Amount Due'}
           </p>
         </div>
+
+        ${note.trim() ? `
+        <div style="margin-top: 12px; padding: 8px 12px; border: 1px solid #ddd; border-radius: 6px;">
+          <h3 style="margin: 0 0 3px 0; font-size: 12px;">Note</h3>
+          <p style="margin: 0; font-size: 11px; white-space: pre-line;">${escapeHtml(note.trim())}</p>
+        </div>` : ''}
       </div>
     `;
   };
@@ -301,7 +322,8 @@ export default function InvoicesPage() {
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
 
-    const invoiceHTML = generateInvoiceHTML(selectedInvoice);
+    // Print what is in the Note box, so an unsaved edit still prints as shown.
+    const invoiceHTML = generateInvoiceHTML(selectedInvoice, noteDraft);
 
     printWindow.document.write(
       printDocument(`Invoice - ${getPropertyName(selectedInvoice.propertyId)}`, invoiceHTML)
@@ -316,7 +338,7 @@ export default function InvoicesPage() {
     const printWindow = window.open('', '_blank');
     if (!printWindow) return;
 
-    const invoicesHTML = periodInvoices.map(generateInvoiceHTML).join('');
+    const invoicesHTML = periodInvoices.map((inv) => generateInvoiceHTML(inv)).join('');
 
     printWindow.document.write(
       printDocument(`All Invoices - ${formatBillingPeriod(selectedPeriod)}`, invoicesHTML)
@@ -329,7 +351,7 @@ export default function InvoicesPage() {
     if (periodInvoices.length === 0) return;
 
     // Create CSV content
-    const headers = ['Property', 'Billing Period', 'Total Gallons', 'Fixed Fee', 'Tier 1', 'Tier 2', 'Tier 3', 'Total Amount', 'Previous Balance', 'Amount Due'];
+    const headers = ['Property', 'Billing Period', 'Total Gallons', 'Fixed Fee', 'Tier 1', 'Tier 2', 'Tier 3', 'Total Amount', 'Previous Balance', 'Amount Due', 'Note'];
     const rows = periodInvoices.map((inv) => [
       getPropertyName(inv.propertyId),
       formatBillingPeriod(inv.billingPeriod),
@@ -341,6 +363,7 @@ export default function InvoicesPage() {
       inv.totalAmount.toFixed(2),
       inv.previousBalance.toFixed(2),
       inv.amountDue.toFixed(2),
+      savedNote(inv).replace(/"/g, '""'),
     ]);
 
     const csvContent = [
@@ -354,6 +377,42 @@ export default function InvoicesPage() {
     link.download = `invoices-${selectedPeriod}.csv`;
     link.click();
     URL.revokeObjectURL(link.href);
+  };
+
+  const saveNote = async (toAll: boolean) => {
+    if (!selectedInvoice || !data) return;
+    const { propertyId, billingPeriod } = selectedInvoice;
+    const others = periodInvoices.map((inv) => inv.propertyId);
+    if (toAll) {
+      const overwritten = notesThatWouldChange(data.invoiceNotes, others, billingPeriod, noteDraft)
+        .filter((id) => id !== propertyId)
+        .map(getPropertyName);
+      if (
+        overwritten.length > 0 &&
+        !window.confirm(`This replaces the note already on the ${overwritten.join(', ')} invoice${overwritten.length > 1 ? 's' : ''}. Continue?`)
+      ) {
+        return;
+      }
+    }
+    setNoteSaving(true);
+    setNoteStatus('');
+    try {
+      const next = await updateInvoiceNotes(data.invoiceNotes, (current) =>
+        toAll
+          ? setNoteForAll(current, others, billingPeriod, noteDraft)
+          : setNote(current, propertyId, billingPeriod, noteDraft)
+      );
+      setData(next);
+      setNoteStatus(
+        toAll
+          ? `Copied to all ${others.length} invoices for ${formatBillingPeriod(billingPeriod)}.`
+          : noteDraft.trim() ? 'Note saved.' : 'Note removed.'
+      );
+    } catch (e) {
+      setNoteStatus(e instanceof Error ? e.message : 'Failed to save the note.');
+    } finally {
+      setNoteSaving(false);
+    }
   };
 
   if (loading) {
@@ -523,6 +582,49 @@ export default function InvoicesPage() {
               </div>
             );
           })()}
+
+          {/* Note - printed on this month's invoice only */}
+          {(() => {
+            const saved = savedNote(selectedInvoice);
+            const unsaved = noteDraft.trim() !== saved;
+            return (
+              <div className="mt-6">
+                <div className="flex items-baseline justify-between mb-2">
+                  <h3 className="font-semibold">Note</h3>
+                  <span className="text-xs text-[var(--muted)]">
+                    Prints on the {formatBillingPeriod(selectedInvoice.billingPeriod)} invoice only
+                  </span>
+                </div>
+                <textarea
+                  name="invoiceNote"
+                  value={noteDraft}
+                  onChange={(e) => { setNoteDraft(e.target.value); setNoteStatus(''); }}
+                  rows={3}
+                  placeholder="Add a note for this invoice"
+                  className="w-full rounded-lg border border-[var(--border)] bg-transparent p-3 text-sm"
+                />
+                <div className="flex flex-wrap items-center gap-2 mt-2">
+                  <button
+                    onClick={() => saveNote(false)}
+                    disabled={noteSaving || !unsaved}
+                    className="btn-primary text-sm py-2 px-3 disabled:opacity-50"
+                  >
+                    Save note
+                  </button>
+                  <button
+                    onClick={() => saveNote(true)}
+                    disabled={noteSaving || !noteDraft.trim() || periodInvoices.length < 2}
+                    className="btn-secondary text-sm py-2 px-3 disabled:opacity-50"
+                  >
+                    Copy to all {periodInvoices.length} invoices
+                  </button>
+                  {noteSaving && <span className="text-sm text-[var(--muted)]">Saving…</span>}
+                  {!noteSaving && noteStatus && <span className="text-sm text-[var(--muted)]">{noteStatus}</span>}
+                  {!noteSaving && !noteStatus && unsaved && <span className="text-sm text-[var(--muted)]">Unsaved</span>}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
     );
@@ -669,6 +771,9 @@ export default function InvoicesPage() {
                     <p className="text-sm text-[var(--muted)]">Current charges</p>
                   </div>
                 </div>
+                {savedNote(invoice) && (
+                  <p className="text-sm text-[var(--muted)] mt-2 truncate">Note: {savedNote(invoice)}</p>
+                )}
               </button>
             ))}
           </div>
@@ -683,6 +788,7 @@ export default function InvoicesPage() {
                   <th className="text-right">Fixed Fee</th>
                   <th className="text-right">Water Charges</th>
                   <th className="text-right">Current Total</th>
+                  <th>Note</th>
                   <th></th>
                 </tr>
               </thead>
@@ -696,12 +802,15 @@ export default function InvoicesPage() {
                       {formatCurrency(invoice.tier1Charge + invoice.tier2Charge + invoice.tier3Charge)}
                     </td>
                     <td className="text-right font-semibold">{formatCurrency(invoice.totalAmount)}</td>
+                    <td className="max-w-[16rem] truncate text-sm text-[var(--muted)]" title={savedNote(invoice)}>
+                      {savedNote(invoice) || '—'}
+                    </td>
                     <td className="text-right">
                       <button
                         onClick={() => setSelectedInvoice(invoice)}
                         className="text-[var(--primary)] hover:underline"
                       >
-                        View
+                        {savedNote(invoice) ? 'View' : 'View / Add note'}
                       </button>
                     </td>
                   </tr>
@@ -727,6 +836,7 @@ export default function InvoicesPage() {
                   <td className="text-right font-bold">
                     {formatCurrency(periodInvoices.reduce((sum, inv) => sum + inv.totalAmount, 0))}
                   </td>
+                  <td></td>
                   <td></td>
                 </tr>
               </tfoot>

@@ -83,6 +83,13 @@ export interface Expense {
   notes: string;
 }
 
+/** A note printed on one household's invoice for one billing period. */
+export interface InvoiceNote {
+  propertyId: string;
+  billingPeriod: string;
+  text: string;
+}
+
 export interface AppData {
   properties: Property[];
   readings: MeterReading[];
@@ -92,6 +99,8 @@ export interface AppData {
   settings: BillingSettings;
   /** Added October 2026. Documents written before then have no key; read it as []. */
   expenses?: Expense[];
+  /** Added December 2026. Documents written before then have no key; read it as []. */
+  invoiceNotes?: InvoiceNote[];
 }
 
 // Activity item for combined history view
